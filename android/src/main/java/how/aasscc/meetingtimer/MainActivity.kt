@@ -16,9 +16,23 @@ class MainActivity:Activity(){
     private lateinit var root:FrameLayout
     private var back:(()->Unit)?=null
     private var waiting=false
+    internal val installer by lazy { UpdateInstaller(this) }
+    override fun onSaveInstanceState(outState:Bundle){
+        super.onSaveInstanceState(outState)
+        outState.putString("pendingUpdate",installer.pendingVersion())
+    }
+    override fun onPostResume(){
+        super.onPostResume()
+        installer.resume()
+    }
+    override fun onDestroy(){
+        installer.close()
+        super.onDestroy()
+    }
     internal fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
+        installer.permissionVersion=state?.getString("pendingUpdate")
         root=FrameLayout(this).apply {
             setBackgroundColor(ink)
             setOnApplyWindowInsetsListener{v,w->
@@ -49,7 +63,7 @@ class MainActivity:Activity(){
             }
         }
     }
-    override fun onPause(){handler.removeCallbacksAndMessages(null);super.onPause()}
+    override fun onPause(){installer.pause();handler.removeCallbacksAndMessages(null);super.onPause()}
     internal fun page(parent:(()->Unit)?=null):LinearLayout{
         handler.removeCallbacksAndMessages(null)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

@@ -1,8 +1,6 @@
 package how.aasscc.meetingtimer
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import org.json.JSONArray
@@ -23,7 +21,7 @@ internal enum class Channel(val suffix:String) {
     val checkedKey get()="releaseCheck:$suffix"
 }
 
-private fun Context.channel()=if(packageName.endsWith(".trial"))Channel.TRIAL else Channel.PERSONAL
+internal fun Context.channel()=if(packageName.endsWith(".trial"))Channel.TRIAL else Channel.PERSONAL
 
 internal fun availableRelease(json:String,channel:Channel):String? {
     val rows=JSONArray(json)
@@ -78,12 +76,7 @@ private fun MainActivity.releaseLink(holder:LinearLayout){
     holder.removeAllViews()
     val latest=prefs().getString(channel().latestKey,null)?:return
     if(!versionPattern.matches(latest) || versionNumber(latest)<=versionNumber(currentVersion()))return
-    val caption=if(channel()==Channel.TRIAL)tr("Download trial ","Hent prøveversion ")
-        else tr("Download update ","Hent opdatering ")
-    holder.put(action(caption+latest,true){
-        runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(channel().url(latest))))}
-            .onFailure{toast(tr("No browser available","Ingen browser tilgængelig"))}
-    })
+    holder.put(action(tr("Update to ","Opdatér til ")+latest,true){installer.start(latest)})
 }
 
 internal fun MainActivity.updateFooter(b:LinearLayout){

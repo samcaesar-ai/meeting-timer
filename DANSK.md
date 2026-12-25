@@ -25,4 +25,6 @@ Den flydende timer husker sin placering. Tryk på **Lås** for at undgå at flyt
 
 Under **Opdateringer og advarsler** kan du vælge hvornår tallene skal blive gule. Appen tjekker som udgangspunkt GitHub én gang om dagen når du åbner den. Mødeprogrammet opdateres automatisk. Du vælger selv hvornår du vil hente og installere en ny prøveversion.
 
-Fra version 0.3.1 finder begge udgaver selv den rigtige APK på GitHub. Tryk på **Opdateringer og advarsler** og derefter **Tjek nu** hvis du vil tjekke manuelt. Når en ny version er klar, så tryk på **Hent opdatering** eller **Hent prøveversion**, åbn filen og godkend opdateringen i Android. Behold den eksisterende app så dine planer bliver bevaret.
+Fra version 0.3.1 finder begge udgaver selv den rigtige APK på GitHub. Tryk på **Opdateringer og advarsler** og derefter **Tjek nu** hvis du vil tjekke manuelt. I version 0.3.1 og 0.3.2 skal du selv åbne den hentede fil én gang for at installere version 0.3.3. Behold den eksisterende app så dine planer bliver bevaret.
+
+Fra version 0.3.3 kan du trykke på **Opdatér til** efterfulgt af versionsnummeret. Første gang skal du muligvis tillade installationer fra Meeting Timer i Androids indstillinger. Vend tilbage til appen. Den henter og kontrollerer filen og beder dig derefter godkende opdateringen i Android. Du behøver ikke selv finde filen.
