@@ -10,10 +10,17 @@ android {
         applicationId 'how.aasscc.meetingtimer'
         minSdk 29
         targetSdk 36
-        versionCode 4
-        versionName '0.3.0'
+        versionCode 5
+        versionName '0.3.1'
     }
-    buildTypes { release { applicationIdSuffix ".trial" } }
+    buildTypes {
+        release { applicationIdSuffix ".trial" }
+        personal {
+            // Retain the original installation's identity for in-place upgrades.
+            debuggable false
+            signingConfig signingConfigs.debug
+        }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

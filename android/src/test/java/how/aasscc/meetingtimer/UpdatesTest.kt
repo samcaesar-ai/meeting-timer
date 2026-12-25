@@ -22,13 +22,18 @@ class UpdatesTest {
     @Test fun publishedTrialsOnly(){
         fun release(v:String,draft:Boolean=false,file:String="Meeting-Timer-$v-trial.apk")=
             """{"tag_name":"v$v","draft":$draft,"assets":[{"name":"$file","state":"uploaded"}]}"""
-        assertEquals("0.10.0",availableTrial(listOf(release("0.9.0"),release("0.10.0"),
-            release("1.0.0",true),release("1.1.1",file="other.apk"),release("1.2.3/bad")).toString()))
-        assertNull(availableTrial("[]"))
+        assertEquals("0.10.0",availableRelease(listOf(release("0.9.0"),release("0.10.0"),
+            release("1.0.0",true),release("1.1.1",file="other.apk"),release("1.2.3/bad")).toString(),Channel.TRIAL))
+        assertNull(availableRelease("[]",Channel.TRIAL))
+        val mixed=listOf(release("1.0.0"),release("0.9.0",file="Meeting-Timer-0.9.0-update.apk")).toString()
+        assertEquals("0.9.0",availableRelease(mixed,Channel.PERSONAL))
+        assertEquals("1.0.0",availableRelease(mixed,Channel.TRIAL))
+        assertNull(availableRelease("[${release("1.0.0")}]",Channel.PERSONAL))
+        assertTrue(Channel.TRIAL.url("1.0.0").endsWith("/v1.0.0/Meeting-Timer-1.0.0-trial.apk"))
     }
     @Test fun liveTrial(){
         Assume.assumeTrue(System.getenv("CHECK_MEETING_FEED")=="yes")
-        assertTrue(fetchTrial().isNotBlank())
+        assertTrue(fetchRelease(Channel.TRIAL).isNotBlank())
     }
     private fun labels(v:View):List<TextView> = when(v){
         is TextView->listOf(v)
@@ -72,7 +77,15 @@ class UpdatesTest {
         a.prefs().edit().putString("latest","8.0.0").apply()
         a.home()
         val views=labels(a.window.decorView)
-        assertTrue(views.any{it.text.contains("separate APK")})
+        assertFalse(views.any{it.text.startsWith("Download update")})
+        a.prefs().edit().putString(Channel.PERSONAL.latestKey,"0.3.1").apply()
+        a.home()
+        assertFalse(labels(a.window.decorView).any{it.text.startsWith("Download update")})
+        a.prefs().edit().putString(Channel.PERSONAL.latestKey,"8.0.0").apply()
+        a.home()
+        labels(a.window.decorView).first{it.text=="Download update 8.0.0"}.performClick()
+        val intent=Shadows.shadowOf(a).nextStartedActivity
+        assertEquals("https://github.com/samcaesar-ai/meeting-timer/releases/download/v8.0.0/Meeting-Timer-8.0.0-update.apk",intent.dataString)
         assertFalse(views.any{it.text.startsWith("Download trial")})
         c.pause().stop().destroy()
     }

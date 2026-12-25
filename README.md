@@ -32,9 +32,9 @@ Durations in the file are seconds. The library starts empty. No published talk o
 
 ## Schedule and privacy
 
-Version 0.3.0 includes 26 consecutive weeks beginning 2 November 2026 and ending 2 May 2027. The week of 22 March has no midweek meeting. A missing week is shown separately. Check local changes such as circuit visits yourself.
+Version 0.3.1 includes 26 consecutive weeks beginning 2 November 2026 and ending 2 May 2027. The week of 22 March has no midweek meeting. A missing week is shown separately. Check local changes such as circuit visits yourself.
 
-The home screen uses saved data immediately. It checks the [public feed](https://raw.githubusercontent.com/samcaesar-ai/meeting-timer/main/feed/v1/feed.json) and GitHub trial releases when the last successful check is over a day old. Disable automatic checks or check manually in **Updates and warnings**. A new trial offers a download. Android asks you to install it. Personal builds require their own update APK. **Refresh** checks on demand. **Import file** accepts a valid JSON schedule from a trusted source. An import can supersede online data until the published revision catches up. Existing sessions keep their original plan.
+The home screen uses saved data immediately. It checks the [public feed](https://raw.githubusercontent.com/samcaesar-ai/meeting-timer/main/feed/v1/feed.json) and GitHub releases for the installed edition when the last successful check is over a day old. Disable automatic checks or check manually in **Updates and warnings**. When a newer version is available, tap **Download update** or **Download trial**, open the downloaded APK and confirm the Android update. If you have a personal build from 0.3.0 or earlier, install the **update.apk** from 0.3.1 once to enable the download button. The trial installs separately. Keep your existing installation to preserve local plans. **Refresh** checks on demand. **Import file** accepts a valid JSON schedule from a trusted source. An import can supersede online data until the published revision catches up. Existing sessions keep their original plan.
 
 The public host receives ordinary HTTPS request information including the IP address. No talk notes, split times, congregation data or account details are sent by the app. Plans stay on the device unless exported. Rehearsals are stored locally and excluded from exports. Meeting summaries are temporary. No publication files or audio are bundled.
 
@@ -52,4 +52,6 @@ Use JDK 17, Android SDK 36 and build tools 36.0.0. From android/ run `./gradlew 
 
 The debug application is for development. The trial uses a separate application ID ending in .trial. Run `./gradlew assembleRelease` and sign the unsigned APK with a private Android signing key. Updates require the same application ID and key. Keep keys and passwords outside source control.
 
-For in-app trial discovery, publish a GitHub release or pre-release tagged `vX.Y.Z` with the signed asset named `Meeting-Timer-X.Y.Z-trial.apk`. Increase the Android version code as well. Check the downloaded file against the original.
+For the original installation, run `./gradlew assemblePersonal` on the original signing machine. This disables debugging while retaining the existing local debug signing identity for compatibility. Preserve that key privately. A different computer’s default key cannot update those installations.
+
+For both editions, increase the Android version code and version name. Publish a GitHub release or pre-release tagged `vX.Y.Z` with both signed files, `Meeting-Timer-X.Y.Z-update.apk` (personal) and `Meeting-Timer-X.Y.Z-trial.apk` (trial). Compare each package ID and signing certificate with its previous APK before publishing and check the downloaded files against the originals afterwards. Each edition selects the newest matching uploaded asset among the last 20 releases.

@@ -15,7 +15,17 @@ private fun versionNumber(s:String):Long {
     require(versionPattern.matches(s))
     return s.split('.').fold(0L){n,part->n*100000+part.toLong()}
 }
-internal fun availableTrial(json:String):String? {
+internal enum class Channel(val suffix:String) {
+    PERSONAL("update"), TRIAL("trial");
+    fun filename(version:String)="Meeting-Timer-$version-$suffix.apk"
+    fun url(version:String)="https://github.com/$REPO/releases/download/v$version/"+filename(version)
+    val latestKey get()="latest:$suffix"
+    val checkedKey get()="releaseCheck:$suffix"
+}
+
+private fun Context.channel()=if(packageName.endsWith(".trial"))Channel.TRIAL else Channel.PERSONAL
+
+internal fun availableRelease(json:String,channel:Channel):String? {
     val rows=JSONArray(json)
     return (0 until rows.length()).mapNotNull { i->
         val release=rows.getJSONObject(i)
@@ -25,12 +35,12 @@ internal fun availableTrial(json:String):String? {
         val assets=release.getJSONArray("assets")
         version.takeIf{(0 until assets.length()).any{j->
             val file=assets.getJSONObject(j)
-            file.getString("name")=="Meeting-Timer-$version-trial.apk" && file.getString("state")=="uploaded"
+            file.getString("name")==channel.filename(version) && file.getString("state")=="uploaded"
         }}
     }.maxByOrNull(::versionNumber)
 }
 
-internal fun fetchTrial():String {
+internal fun fetchRelease(channel:Channel):String {
     val connection=URL("https://api.github.com/repos/$REPO/releases?per_page=20").openConnection() as HttpsURLConnection
     return try {
         connection.instanceFollowRedirects=false
@@ -38,7 +48,7 @@ internal fun fetchTrial():String {
         connection.readTimeout=8000
         connection.useCaches=false
         check(connection.responseCode==200)
-        requireNotNull(availableTrial(connection.inputStream.feedText()))
+        requireNotNull(availableRelease(connection.inputStream.feedText(),channel))
     } finally { connection.disconnect() }
 }
 
@@ -49,13 +59,14 @@ private object Releases {
     private val pending=mutableListOf<(Boolean)->Unit>()
     @Synchronized fun check(c:Context,force:Boolean,done:(Boolean)->Unit){
         val app=c.applicationContext
-        if(!force && System.currentTimeMillis()-app.prefs().getLong("releaseCheck",0) in 0L until 86400000L) return
+        val channel=app.channel()
+        if(!force && System.currentTimeMillis()-app.prefs().getLong(channel.checkedKey,0) in 0L until 86400000L) return
         pending.add(done)
         if(pending.size>1)return
-        kotlin.concurrent.thread(name="check-trial"){
+        kotlin.concurrent.thread(name="check-release"){
             val ok=runCatching{
-                val latest=fetchTrial()
-                app.prefs().edit().putString("latest",latest).putLong("releaseCheck",System.currentTimeMillis()).apply()
+                val latest=fetchRelease(channel)
+                app.prefs().edit().putString(channel.latestKey,latest).putLong(channel.checkedKey,System.currentTimeMillis()).apply()
             }.isSuccess
             val callbacks=synchronized(this){pending.toList().also{pending.clear()}}
             callbacks.forEach{it(ok)}
@@ -65,16 +76,14 @@ private object Releases {
 
 private fun MainActivity.releaseLink(holder:LinearLayout){
     holder.removeAllViews()
-    val latest=prefs().getString("latest",null)?:return
+    val latest=prefs().getString(channel().latestKey,null)?:return
     if(!versionPattern.matches(latest) || versionNumber(latest)<=versionNumber(currentVersion()))return
-    if(packageName.endsWith(".trial")){
-        holder.put(action(tr("Download trial ","Hent prøveversion ")+latest,true){
-            val url="https://github.com/$REPO/releases/download/v$latest/Meeting-Timer-$latest-trial.apk"
-            runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}
-                .onFailure{toast(tr("No browser available","Ingen browser tilgængelig"))}
-        })
-    } else holder.put(label(tr("Trial $latest available. This personal build needs a separate APK.",
-        "Prøveversion $latest er klar. Denne personlige version kræver en separat APK."),15,mint))
+    val caption=if(channel()==Channel.TRIAL)tr("Download trial ","Hent prøveversion ")
+        else tr("Download update ","Hent opdatering ")
+    holder.put(action(caption+latest,true){
+        runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(channel().url(latest))))}
+            .onFailure{toast(tr("No browser available","Ingen browser tilgængelig"))}
+    })
 }
 
 internal fun MainActivity.updateFooter(b:LinearLayout){
@@ -107,8 +116,8 @@ private fun MainActivity.settingsPage(){
         isChecked=automatic()
         setOnCheckedChangeListener{_,on->prefs().edit().putBoolean("autoUpdates",on).apply()}
     })
-    b.put(label(tr("Schedules update automatically when checks are enabled. You choose when to install a new trial APK. Your plans are never sent.",
-        "Programmet opdateres automatisk når funktionen er slået til. Du vælger selv hvornår en ny prøveversion installeres. Dine planer sendes aldrig."),15,muted))
+    b.put(label(tr("Schedules update automatically when checks are enabled. You choose when to install an app update. Your plans are never sent.",
+        "Programmet opdateres automatisk når funktionen er slået til. Du vælger selv hvornår en ny version installeres. Dine planer sendes aldrig."),15,muted))
     val schedule=label("",16,mint)
     val app=label("",16,mint)
     val link=column()
@@ -131,7 +140,7 @@ private fun MainActivity.settingsPage(){
         }}
         Releases.check(this,true){ok->runOnUiThread{
             if(b.isAttachedToWindow){
-                app.text=if(ok)tr("Latest trial ","Nyeste prøveversion ")+prefs().getString("latest","") else
+                app.text=if(ok)tr("Latest version ","Nyeste version ")+prefs().getString(channel().latestKey,"") else
                     tr("Could not check the app version","Kunne ikke tjekke appversionen")
                 releaseLink(link)
             }

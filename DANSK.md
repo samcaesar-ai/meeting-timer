@@ -24,3 +24,5 @@ I **Foredragsbibliotek** kan du søge på nummer, sprog og udgave. Vælg **Tilpa
 Den flydende timer husker sin placering. Tryk på **Lås** for at undgå at flytte den ved en fejl. Tryk på **Lås op** for at bruge knapperne igen.
 
 Under **Opdateringer og advarsler** kan du vælge hvornår tallene skal blive gule. Appen tjekker som udgangspunkt GitHub én gang om dagen når du åbner den. Mødeprogrammet opdateres automatisk. Du vælger selv hvornår du vil hente og installere en ny prøveversion.
+
+Fra version 0.3.1 finder begge udgaver selv den rigtige APK på GitHub. Tryk på **Opdateringer og advarsler** og derefter **Tjek nu** hvis du vil tjekke manuelt. Når en ny version er klar, så tryk på **Hent opdatering** eller **Hent prøveversion**, åbn filen og godkend opdateringen i Android. Behold den eksisterende app så dine planer bliver bevaret.
