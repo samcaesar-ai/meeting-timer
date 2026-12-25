@@ -19,7 +19,7 @@ class ScreenTest {
         val c=Robolectric.buildActivity(MainActivity::class.java).setup()
         val a=c.get()
         fun tap(s:String){all(a.window.decorView).first{it.text.startsWith(s)}.performClick()}
-        tap("Midweek meeting");tap("14–20");tap("6 · Discussion");tap("Start")
+        a.prefs().edit().putLong("checked",System.currentTimeMillis()).apply();tap("Midweek meeting");tap("14–20");tap("6 · Discussion");tap("Start")
         Assert.assertEquals(300,a.restore()!!.plan.total)
         c.recreate()
         Assert.assertTrue(all(c.get().window.decorView).any{it.text=="Float"})
@@ -64,5 +64,16 @@ class ScreenTest {
         c.destroy()
         Assert.assertNotNull(service.restore())
         service.save(null)
+    }
+
+    @Test fun danishMeeting(){
+        val c=Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a=c.get()
+        a.prefs().edit().putLong("checked",System.currentTimeMillis()).apply()
+        fun tap(s:String){all(a.window.decorView).first{it.text.startsWith(s)}.performClick()}
+        tap("Dansk");tap("Midtugemøde");tap("21.–27.");tap("6 · Hjælp");tap("Start")
+        Assert.assertEquals(300,a.restore()!!.plan.total)
+        Assert.assertTrue(all(a.window.decorView).any{it.text=="Flydende"})
+        c.pause().stop().destroy()
     }
 }

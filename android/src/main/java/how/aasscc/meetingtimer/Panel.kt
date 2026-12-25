@@ -20,15 +20,15 @@ class Panel:Service(){
         try {
             val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel("clock","Floating timer",NotificationManager.IMPORTANCE_LOW).apply{setSound(null,null)})
+                NotificationChannel("clock",tr("Floating timer","Flydende timer"),NotificationManager.IMPORTANCE_LOW).apply{setSound(null,null)})
             startForeground(1,Notification.Builder(this,"clock").setSmallIcon(R.drawable.status)
-                .setContentTitle("Timer running").setContentText("Return to the timer").setOngoing(true).setContentIntent(open).build())
+                .setContentTitle(tr("Timer running","Timeren kører")).setContentText(tr("Return to the timer","Tilbage til timeren")).setOngoing(true).setContentIntent(open).build())
             if(panel==null) attach()
         } catch(e:RuntimeException){failed()}
         return START_NOT_STICKY
     }
     private fun failed(){
-        Toast.makeText(this,"Panel unavailable. Reopen Meeting Timer to continue.",Toast.LENGTH_LONG).show()
+        Toast.makeText(this,tr("Panel unavailable. Reopen Meeting Timer to continue.","Åbn appen igen for at fortsætte."),Toast.LENGTH_LONG).show()
         stopSelf()
     }
     private fun attach(){
@@ -41,7 +41,7 @@ class Panel:Service(){
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,PixelFormat.TRANSLUCENT).apply{
             gravity=Gravity.TOP or Gravity.LEFT;x=dp(10);y=dp(50)
         }
-        body.contentDescription="Move timer or tap to open"
+        body.contentDescription=tr("Move timer or tap to open","Flyt timeren eller tryk for at åbne")
         body.setOnClickListener{
             startActivity(Intent(this,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
@@ -67,7 +67,7 @@ class Panel:Service(){
         handler.post(object:Runnable{
             override fun run(){
                 if(!Settings.canDrawOverlays(this@Panel)){stopSelf();return}
-                val t=r.read(SystemClock.elapsedRealtime())
+                val t=r.read(SystemClock.elapsedRealtime(),danish())
                 digits.text=t.digits;digits.setTextColor(colour(t.remaining))
                 cue.text=t.cue
                 handler.postDelayed(this,250)
