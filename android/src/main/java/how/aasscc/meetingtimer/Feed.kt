@@ -7,12 +7,11 @@ import java.net.URL
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.HttpsURLConnection
 
 private const val SOURCE="https://raw.githubusercontent.com/samcaesar-ai/meeting-timer/main/feed/v1/feed.json"
 private const val LIMIT=512*1024
-private val busy=AtomicBoolean()
+private val pendingRefresh=mutableListOf<(Boolean)->Unit>()
 private val names=mapOf(
     "opening" to ("Opening comments" to "Indledende bemærkninger"),
     "treasures" to ("Treasures" to "Perler fra Guds ord"),
@@ -122,11 +121,12 @@ object Feeds {
             check(c.prefs().edit().putString("schedule",raw).commit())
         }
     }
-    fun refresh(c:Context,manual:Boolean,done:(Boolean)->Unit){
+    @Synchronized fun refresh(c:Context,manual:Boolean,done:(Boolean)->Unit){
         val app=c.applicationContext
         val age=System.currentTimeMillis()-app.prefs().getLong("checked",0L)
         if(!manual && age in 0L until 86400000L) return
-        if(!busy.compareAndSet(false,true)){if(manual)done(false);return}
+        pendingRefresh.add(done)
+        if(pendingRefresh.size>1)return
         kotlin.concurrent.thread(name="schedule-refresh"){
             val ok=runCatching {
                 val conn=URL(SOURCE).openConnection() as HttpsURLConnection
@@ -140,8 +140,8 @@ object Feeds {
                     app.prefs().edit().putLong("checked",System.currentTimeMillis()).apply()
                 }finally{conn.disconnect()}
             }.isSuccess
-            busy.set(false)
-            done(ok)
+            val callbacks=synchronized(this){pendingRefresh.toList().also{pendingRefresh.clear()}}
+            callbacks.forEach{it(ok)}
         }
     }
 }

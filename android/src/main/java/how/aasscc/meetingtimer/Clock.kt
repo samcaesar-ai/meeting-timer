@@ -3,7 +3,7 @@ package how.aasscc.meetingtimer
 import java.util.Locale
 
 data class Part(val name:String, val seconds:Int)
-data class Plan(val name:String, val parts:List<Part>, val meeting:Boolean=false) {
+data class Plan(val name:String, val parts:List<Part>, val meeting:Boolean=false, val conductor:Boolean=false) {
     val total=parts.sumOf { it.seconds }
     val ends=parts.runningFold(0) { t,p -> t+p.seconds }.drop(1)
 }
@@ -22,7 +22,8 @@ val danishWeekend=Plan("Weekendmøde",listOf(Part("Offentligt foredrag",1800),
     Part("Klar",0),Part("Vagttårnsstudiet",3600)),true)
 
 data class Reading(val digits:String,val cue:String,val detail:String,val remaining:Int)
-data class Run(val plan:Plan,val start:Long,val marks:List<Long> = emptyList()) {
+data class Run(val plan:Plan,val start:Long,val marks:List<Long> = emptyList(),
+    val finish:Int=-1, val budget:Int=0, val reserve:Int=0) {
     fun elapsed(now:Long)=((now-start).coerceAtLeast(0)/1000).toInt()
     val waiting get()=plan.meeting && plan.parts[marks.size].seconds==0
     val beforeBreak get()=plan.meeting && plan.parts.getOrNull(marks.size+1)?.seconds==0
@@ -40,16 +41,18 @@ data class Run(val plan:Plan,val start:Long,val marks:List<Long> = emptyList()) 
         fun txt(en:String,da:String)=if(danish) da else en
         val elapsed=elapsed(now)
         if(plan.meeting){
+            val status=if(finish<0) "" else "\n"+chairmanStatus(now,danish)
             val i=marks.size
             val part=plan.parts[i]
             val used=((now-(marks.lastOrNull()?:start))/1000).toInt()
             val left=part.seconds-used
             val next=plan.parts.drop(i+1).firstOrNull{it.seconds>0}
             if(waiting) return Reading(next?.let{time(it.seconds)} ?: "Done",
-                txt("Ready · ","Klar · ")+(next?.name ?: txt("End of meeting","Mødet slutter")),txt("Clock stopped","Timeren er stoppet"),Int.MAX_VALUE)
+                txt("Ready · ","Klar · ")+(next?.name ?: txt("End of meeting","Mødet slutter")),txt("Clock stopped","Timeren er stoppet")+status,Int.MAX_VALUE)
             return Reading(time(left),part.name,
-                (if(left<0) txt("Over","Over tid") else txt("Remaining","Tilbage"))+txt("   ·   Next: ","   ·   Næste: ")+(next?.name ?: txt("End of meeting","Mødet slutter"))+txt("   ·   Timed ","   ·   I alt ")+time(activeSeconds(now)),left)
+                (if(left<0) txt("Over","Over tid") else txt("Remaining","Tilbage"))+txt("   ·   Next: ","   ·   Næste: ")+(next?.name ?: txt("End of meeting","Mødet slutter"))+txt("   ·   Timed ","   ·   I alt ")+time(activeSeconds(now))+status,left)
         }
+        if(plan.conductor) return conductorReading(now,danish)
         val left=plan.total-elapsed
         val i=plan.ends.indexOfFirst { it>elapsed }
         val cue=when {
@@ -71,3 +74,48 @@ data class Run(val plan:Plan,val start:Long,val marks:List<Long> = emptyList()) 
     }
 }
 
+// The end clock is fixed at Start. The budget uses elapsed realtime even over midnight.
+internal fun untilFinish(start:Int,finish:Int):Int? =
+    Math.floorMod(finish-start,86400).takeIf { it in 1..43200 }
+
+internal data class Outlook(val toEnd:Int,val slack:Int,val latest:Int,val outstanding:Int)
+internal fun Run.outlook(now:Long):Outlook {
+    val i=marks.size
+    val elapsed=elapsed(now)
+    // The estimate covers all remaining shared time, including untimed handovers.
+    val shared=(reserve-(elapsed-activeSeconds(now))).coerceAtLeast(0)
+    val future=plan.total-plan.ends[i]+shared
+    val current=(plan.parts[i].seconds-elapsed+elapsed(marks.lastOrNull()?:start)).coerceAtLeast(0)
+    return Outlook(budget-elapsed,budget-elapsed-future-current,
+        Math.floorMod(finish-future,86400),shared)
+}
+
+fun Run.chairmanStatus(now:Long,danish:Boolean,compact:Boolean=false):String {
+    if(finish<0) return ""
+    fun t(en:String,da:String)=if(danish)da else en
+    fun clock(s:Int)=String.format(Locale.UK,"%02d:%02d",s/3600,s/60%60)
+    val v=outlook(now)
+    val delta=when{
+        v.slack<0 -> t("Short ","Mangler ")
+        reserve==0 -> t("Unallocated ","Ikke fordelt ")
+        else -> t("Est. spare ","Anslået luft ")
+    }+time(kotlin.math.abs(v.slack))
+    if(compact) return clock(finish)+" · "+delta
+    val limit=if(waiting) t("Start by ","Start senest ") else t("End by ","Slut senest ")
+    return t("Meeting ends ","Mødet slutter ")+clock(finish)+" ("+time(v.toEnd)+") · "+
+        limit+clock(v.latest)+" · "+delta+
+        t(" · Timed work left "," · Resterende punkter ")+time(v.toEnd-v.slack-v.outstanding)
+}
+
+internal fun Part.isCounsel()=name.startsWith("Counsel after ") || name.startsWith("Vejledning efter punkt ")
+internal fun Plan.students()=parts.filterIndexed { i,_ -> parts.getOrNull(i+1)?.isCounsel()==true }
+
+internal fun Plan.withHandovers():Plan {
+    val timed=parts.filter { it.seconds>0 }
+    return copy(parts=buildList {
+        timed.forEachIndexed { i,p->
+            if(i>0) add(Part("",0))
+            add(p)
+        }
+    })
+}

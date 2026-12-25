@@ -9,7 +9,6 @@ import android.graphics.Typeface
 import android.provider.Settings
 import android.content.Intent
 import android.net.Uri
-import org.json.JSONObject
 import java.time.LocalDate
 
 class MainActivity:Activity(){
@@ -17,7 +16,7 @@ class MainActivity:Activity(){
     private lateinit var root:FrameLayout
     private var back:(()->Unit)?=null
     private var waiting=false
-    private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
+    internal fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         root=FrameLayout(this).apply {
@@ -51,7 +50,7 @@ class MainActivity:Activity(){
         }
     }
     override fun onPause(){handler.removeCallbacksAndMessages(null);super.onPause()}
-    private fun page(parent:(()->Unit)?=null):LinearLayout{
+    internal fun page(parent:(()->Unit)?=null):LinearLayout{
         handler.removeCallbacksAndMessages(null)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         back=parent;root.removeAllViews()
@@ -62,8 +61,8 @@ class MainActivity:Activity(){
         if(parent!=null) body.put(action(tr("‹   Back","‹   Tilbage")){parent()})
         return body
     }
-    private fun weekendPlan()=if(danish()) danishWeekend else weekend
-    private fun home(){
+    internal fun weekendPlan()=if(danish()) danishWeekend else weekend
+    internal fun home(){
         val b=page()
         b.put(label(tr("MEETING TIMER","MØDETIMER"),13,mint).apply {letterSpacing=0.16f})
         b.put(label(tr("What are you timing?","Hvad vil du tage tid på?"),28))
@@ -74,20 +73,18 @@ class MainActivity:Activity(){
         b.put(action(tr("Midweek meeting","Midtugemøde"),true){weeks()})
         b.put(action(tr("Weekend meeting","Weekendmøde")){choose(weekendPlan())})
         b.put(action(tr("Talk or custom sequence","Foredrag eller egne punkter")){editor()})
-        prefs().all.filterKeys{it.startsWith("plan:")}.values.forEach { json->
-            runCatching{decode(JSONObject(json as String))}.getOrNull()?.let { p->
-                b.put(action(p.name+"   ·   "+time(p.total)){ready(p,true)})
-            }
-        }
+        b.put(action(tr("Talk library","Foredragsbibliotek")){talkLibrary()})
+        b.put(action(tr("Study conductor","Studieleder")){conductor()})
         b.put(label(tr("Quick countdown","Hurtig nedtælling"),17,muted))
         listOf(listOf(3,4,5),listOf(10,15,30)).forEach { times->
             b.put(row(*times.map { n->action("$n min"){single(Part(tr("Countdown","Nedtælling"),n*60))} }.toTypedArray()))
         }
         val custom=EditText(this).apply {hint=tr("Minutes or mm:ss","Minutter eller mm:ss");isSingleLine=true;inputType=android.text.InputType.TYPE_CLASS_TEXT}
         b.put(row(custom,action(tr("Set timer","Indstil tid")){duration(custom.text.toString())?.let{single(Part(tr("Countdown","Nedtælling"),it))}?:toast(tr("Enter 0:01 to 720:00","Angiv en tid fra 0:01 til 720:00"))}))
+        updateFooter(b)
     }
     private var weeksPage:View?=null
-    private fun weeks(refresh:Boolean=true){
+    internal fun weeks(refresh:Boolean=true){
         val b=page(::home)
         weeksPage=b
         val data=Feeds.current(this)
@@ -100,7 +97,7 @@ class MainActivity:Activity(){
         fun sync(manual:Boolean){
             Feeds.refresh(this,manual){ok->runOnUiThread{
                 if(!isDestroyed && !isFinishing && b.isAttachedToWindow){
-                    if(ok && (manual || Feeds.current(this).revision!=data.revision)) weeks(false)
+                    if(ok) weeks(false)
                     if(manual || !ok)toast(if(ok)tr("Schedule updated","Programmet er opdateret") else
                         tr("Could not refresh. Using saved weeks.","Kunne ikke opdatere. Bruger de gemte uger."))
                 }
@@ -112,6 +109,7 @@ class MainActivity:Activity(){
         fun showWeek(m:LocalDate){
             val plan=data.weeks[m]
             if(plan==null) b.put(label(weekLabel(m,danish())+" · "+tr("No midweek meeting","Intet midtugemøde"),16,muted))
+            else if(localCancellation(b,m,plan)) return
             else b.put(action(plan.name,m==today){choose(plan)})
         }
         b.put(label(tr("This week","Denne uge"),17,mint))
@@ -121,12 +119,14 @@ class MainActivity:Activity(){
         data.weeks.keys.filter{it>today}.forEach(::showWeek)
         b.put(label(tr("Previous weeks","Tidligere uger"),16,muted))
         data.weeks.keys.filter{it<today}.reversed().forEach(::showWeek)
-        if(refresh)sync(false)
+        if(refresh && automatic())sync(false)
     }
     @Deprecated("File picker result")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==43 && resultCode!=RESULT_OK)prefs().edit().remove("pendingExport").apply()
         val uri=data?.data?:return
+        if(requestCode in 42..43 && resultCode==RESULT_OK && uri.scheme=="content"){talkFile(requestCode,uri);return}
         if(requestCode!=41 || resultCode!=RESULT_OK || uri.scheme!="content")return
         kotlin.concurrent.thread{
             val ok=runCatching {
@@ -142,57 +142,37 @@ class MainActivity:Activity(){
             }
         }
     }
-    private fun choose(p:Plan){
+    internal fun choose(p:Plan){
         val parent:()->Unit=if(p==weekendPlan()) ::home else { { weeks() } }
         val b=page(parent)
         b.put(label(p.name,24))
         b.put(action(tr("Time whole meeting","Tag tid på hele mødet"),true){ready(p,false){choose(p)}})
+        chairmanOptions(b,p)
         b.put(label(tr("Or choose one part","Eller vælg et enkelt punkt"),16,muted))
         p.parts.filter{it.seconds>0&&!it.name.startsWith("Counsel")&&!it.name.startsWith("Vejledning efter")}.forEach { part->
             b.put(action(part.name+"    "+time(part.seconds)){ready(Plan(part.name,listOf(part)),false){choose(p)}})
         }
     }
-    private fun editor(p:Plan?=null){
-        val b=page(::home)
-        b.put(label(tr("Talk plan","Disposition"),26))
-        val title=EditText(this).apply {hint=tr("Number or name","Nummer eller navn");setText(p?.name?:""); isSingleLine=true}
-        val list=EditText(this).apply {
-            minLines=5; gravity=Gravity.TOP
-            hint=tr("4 Introduction\n8 First point\n10 Second point\n5 Application\n3 Conclusion","4 Indledning\n8 Første punkt\n10 Andet punkt\n5 Anvendelse\n3 Afslutning")
-            setText(p?.parts?.joinToString("\n"){time(it.seconds)+" "+it.name}?:"")
-        }
-        b.put(title);b.put(label(tr("One section per line. Put minutes or mm:ss first.","Ét afsnit pr. linje. Skriv minutter eller mm:ss først."),15,muted));b.put(list)
-        b.put(action(tr("Save and preview","Gem og vis"),true){
-            val name=title.text.toString().trim()
-            val lines=list.text.lines().filter{it.isNotBlank()}
-            val parts=lines.mapNotNull{ line->
-                val cells=line.trim().split(Regex("\\s+"),limit=2)
-                if(cells.size!=2) null else duration(cells.first())?.let{Part(cells.last(),it)}
-            }
-            if(name.isBlank()||parts.size!=lines.size||parts.isEmpty()||parts.size>100||parts.sumOf{it.seconds}>43200)
-                toast(tr("Give the plan a name and each section a duration and label. Maximum 12 hours and 100 sections.","Giv planen et navn og hvert afsnit en tid og en titel. Højst 12 timer og 100 afsnit."))
-            else if(name!=p?.name && prefs().contains("plan:"+name)) toast(tr("Name already saved. Choose another name.","Navnet er allerede i brug. Vælg et andet navn."))
-            else {
-                val plan=Plan(name,parts)
-                prefs().edit().putString("plan:"+name,plan.encode().toString()).apply()
-                ready(plan,true)
-            }
-        })
-    }
     private fun single(part:Part)=ready(Plan(part.name,listOf(part)))
-    private fun ready(p:Plan,edit:Boolean=false,parent:()->Unit=::home){
+    internal fun ready(p:Plan,edit:Boolean=false,parent:()->Unit=::home){
         val b=page(parent)
         b.put(label(p.name,25))
         b.put(label(if(p.meeting) tr("Start after the opening prayer. Tap End part before the middle song, then Start next afterwards.","Start efter bønnen. Tryk på Afslut punkt før den midterste sang og på Start næste efter sangen.") else time(p.total),if(p.meeting) 16 else 42,mint))
         b.put(label(tr("Silent timer   ·   Check Do Not Disturb","Lydløs timer   ·   Tjek Forstyr ikke"),14,muted))
         b.put(action("Start",true){val r=Run(p,SystemClock.elapsedRealtime());save(r);live(r)})
         if(edit)b.put(action(tr("Edit sections","Redigér afsnit")){editor(p)})
+        if(edit)talkTools(b,p)
+        if(!p.meeting && !edit && !p.conductor && p.parts.size==1){
+            b.put(action(tr("Plan groups or videos","Planlæg grupper eller videoer")){
+                conductor(p){ready(p,false,parent)}
+            })
+        }
         if(p.parts.size>1)p.parts.forEachIndexed{i,item->
             if(p.meeting && item.seconds==0) return@forEachIndexed
-            b.put(label(item.name+"   ·   "+if(p.meeting) time(item.seconds) else tr("by ","senest ")+time(p.ends[i]),16))
+            b.put(label(item.name+"   ·   "+if(p.meeting || p.conductor) time(item.seconds) else tr("by ","senest ")+time(p.ends[i]),16))
         }
     }
-    private fun live(r:Run){
+    internal fun live(r:Run){
         val b=page()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val compact=resources.configuration.screenHeightDp<450
@@ -212,12 +192,7 @@ class MainActivity:Activity(){
         if(r.plan.parts.size>1){
             val undo=action(tr("Undo","Fortryd")){val n=r.copy(marks=r.marks.dropLast(1));save(n);live(n)}
             undo.isEnabled=r.marks.isNotEmpty();undo.alpha=if(undo.isEnabled)1f else .4f
-            val next=action(when {
-                r.waiting -> tr("Start next","Start næste")
-                r.beforeBreak -> tr("End part","Afslut punkt")
-                r.plan.meeting -> tr("Next item","Næste punkt")
-                else -> tr("Mark split","Markér tid")
-            },true){
+            val next=action(advanceLabel(r),true){
                 val n=r.mark(SystemClock.elapsedRealtime());save(n);live(n)
             }
             next.isEnabled=r.marks.size<r.plan.parts.lastIndex
@@ -225,10 +200,11 @@ class MainActivity:Activity(){
             b.put(row(undo,next))
         }
         b.put(row(action(tr("Float","Flydende")){floatTimer()},action(tr("Finish","Afslut")){finishRun(r)}))
+        val warning=prefs().getInt("warning",30)
         handler.post(object:Runnable{
             override fun run(){
                 val t=r.read(SystemClock.elapsedRealtime(),danish())
-                clock.text=t.digits;clock.setTextColor(colour(t.remaining));cue.text=t.cue;detail.text=t.detail
+                clock.text=t.digits;clock.setTextColor(colour(t.remaining,warning));cue.text=t.cue;detail.text=t.detail
                 handler.postDelayed(this,200)
             }
         })
@@ -236,15 +212,27 @@ class MainActivity:Activity(){
     private fun finishRun(r:Run){
         AlertDialog.Builder(this).setMessage(tr("Finish this timer?","Vil du afslutte tidtagningen?")).setNegativeButton(tr("Continue","Fortsæt"),null).setPositiveButton(tr("Finish","Afslut")){_,_->
             val end=SystemClock.elapsedRealtime()
+            recordRehearsal(r,end)
             save(null);stopService(Intent(this,Panel::class.java))
             val b=page(::home)
             b.put(label(tr("Session complete","Tidtagning afsluttet"),23))
             b.put(label(time(r.activeSeconds(end)),44,mint))
+            if(r.finish>=0){
+                val remaining=r.budget-r.elapsed(end)
+                val result=if(remaining<0)tr("Past deadline ","Efter sluttidspunktet ") else tr("Until deadline ","Til sluttidspunktet ")
+                b.put(label(result+time(kotlin.math.abs(remaining)),17,muted))
+            }
             (r.marks+end).forEachIndexed { i,stamp->
                 if(r.plan.meeting && r.plan.parts[i].seconds==0) return@forEachIndexed
                 val seconds=r.elapsed(stamp)-(if(i==0)0 else r.elapsed(r.marks[i-1]))
-                val name=if(!r.plan.meeting && i==r.marks.size && i<r.plan.parts.lastIndex)tr("Unmarked time","Umarkeret tid") else r.plan.parts[i].name
-                b.put(label(name+"   ·   "+time(seconds)))
+                val name=if(!r.plan.meeting && !r.plan.conductor && i==r.marks.size && i<r.plan.parts.lastIndex)tr("Unmarked time","Umarkeret tid") else r.plan.parts[i].name
+                val difference=seconds-r.plan.parts[i].seconds
+                val comparison=if(!r.plan.meeting && !r.plan.conductor) "" else when {
+                    difference>0 -> "   ·   "+time(difference)+tr(" over"," over tid")
+                    difference<0 -> "   ·   "+time(-difference)+tr(" spare"," tilovers")
+                    else -> "   ·   "+tr("On time","Til tiden")
+                }
+                b.put(label(name+"   ·   "+time(seconds)+comparison))
             }
             b.put(action(tr("Done","Færdig"),true){home()})
         }.show()

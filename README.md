@@ -10,13 +10,33 @@ Choose **Midweek meeting**, select a week, then choose one assignment or the ful
 
 For a talk, enter one section per line with minutes or mm:ss followed by a personal label. The next checkpoint follows the plan automatically. **Mark split** records an actual change. Use **Float** during an active timer to request display over other apps. Drag the small clock to move it and tap to return. Some devices and apps may hide overlays.
 
+## Chairman and conductor
+
+Use **Chairman mode** for a fixed finish time. Set the local end clock and optionally estimate the time still needed for songs, prayer and handovers. Leave the estimate blank to see unallocated time. Counsel already has a separate timer. Enter 0 to skip an item, review the list and select the first item if joining late. Tap **End part** and **Start next** at each handover. The meeting deadline continues while the next speaker’s allowance waits. The final summary compares actual times with the programme.
+
+Midweek options include student assignments, a circuit visit with the concluding review before the service talk, and a local cancellation that can be reversed in the week list. Timing edits apply to one session.
+
+For **Study conductor**, enter one group per line and press **Next** at each change. A line like `*2 4–6` gives those paragraphs twice the weight of an ordinary group. A line like `@6 Video` reserves six minutes inside the total. The remaining discussion adapts to actual progress. To start with an assignment’s duration, select it and use **Plan groups or videos**.
+
+Drag the floating clock to either edge. **Lock** prevents a stray tap or drag. Unlock it to mark or undo a split, or tap the digits to return to the full controls. **Updates and warnings** sets the amber warning time for both displays. Overtime stays red.
+
+## Talk library
+
+Save plans by name or number. Add optional language, edition and variant keywords for searching. Enter section durations or cumulative checkpoints. **Rescale a copy** lets you protect sections such as the conclusion while the other durations adjust to the exact target. Review the copy before saving it under a new name. **Rehearsals** shows the last 20 sessions for each saved plan and lets you clear them.
+
+Use **Export library** or **Export plan** to save a JSON file in a location you choose. **Import JSON** previews the plans and skips existing names. The file contains labels, catalogue details and timings. Only import files you trust. For a batch, use the exported format with up to 500 plans, 5,000 sections and 512 KiB. A minimal example is
+```json
+{"format":"meeting-timer-plans-v1","plans":[{"name":"Example","catalogue":"EN","meeting":false,"parts":[["Opening",180],["Main",1440],["Close",180]]}]}
+```
+Durations in the file are seconds. The library starts empty. No published talk outlines are included.
+
 ## Schedule and privacy
 
-Version 0.2.0 includes 26 consecutive weeks beginning 2 November 2026 and ending 2 May 2027. The week of 22 March has no midweek meeting. A missing week is shown separately. Check local changes such as circuit visits yourself.
+Version 0.3.0 includes 26 consecutive weeks beginning 2 November 2026 and ending 2 May 2027. The week of 22 March has no midweek meeting. A missing week is shown separately. Check local changes such as circuit visits yourself.
 
-When the midweek selector opens, it uses saved data immediately and checks the [public feed](https://raw.githubusercontent.com/samcaesar-ai/meeting-timer/main/feed/v1/feed.json) if the last successful check is over a day old. **Refresh** checks on demand. **Import file** accepts a valid JSON schedule from a trusted source. An import can supersede online data until the published revision catches up. Existing sessions keep their original plan.
+The home screen uses saved data immediately. It checks the [public feed](https://raw.githubusercontent.com/samcaesar-ai/meeting-timer/main/feed/v1/feed.json) and GitHub trial releases when the last successful check is over a day old. Disable automatic checks or check manually in **Updates and warnings**. A new trial offers a download. Android asks you to install it. Personal builds require their own update APK. **Refresh** checks on demand. **Import file** accepts a valid JSON schedule from a trusted source. An import can supersede online data until the published revision catches up. Existing sessions keep their original plan.
 
-The public host receives ordinary HTTPS request information including the IP address. No talk notes, split times, congregation data or account details are sent by the app. Plans stay on the device. Session summaries are temporary. No publication files or audio are bundled.
+The public host receives ordinary HTTPS request information including the IP address. No talk notes, split times, congregation data or account details are sent by the app. Plans stay on the device unless exported. Rehearsals are stored locally and excluded from exports. Meeting summaries are temporary. No publication files or audio are bundled.
 
 ## Maintaining the feed
 
@@ -31,3 +51,5 @@ Run `python3 -m unittest discover -s feed`. Commit the CSV and generated file to
 Use JDK 17, Android SDK 36 and build tools 36.0.0. From android/ run `./gradlew assembleDebug testDebugUnitTest lintDebug`. Set CHECK_MEETING_FEED=yes and rerun tests with `--rerun-tasks` for the optional live integration check. Android 10 or newer is required.
 
 The debug application is for development. The trial uses a separate application ID ending in .trial. Run `./gradlew assembleRelease` and sign the unsigned APK with a private Android signing key. Updates require the same application ID and key. Keep keys and passwords outside source control.
+
+For in-app trial discovery, publish a GitHub release or pre-release tagged `vX.Y.Z` with the signed asset named `Meeting-Timer-X.Y.Z-trial.apk`. Increase the Android version code as well. Check the downloaded file against the original.
