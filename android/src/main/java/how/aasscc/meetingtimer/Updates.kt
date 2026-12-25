@@ -53,7 +53,7 @@ internal fun fetchRelease(channel:Channel):String {
 }
 
 internal fun Context.automatic()=prefs().getBoolean("autoUpdates",true)
-private fun Context.currentVersion()=packageManager.getPackageInfo(packageName,0).versionName?:"0.0.0"
+internal fun Context.currentVersion()=packageManager.getPackageInfo(packageName,0).versionName?:"0.0.0"
 
 private object Releases {
     private val pending=mutableListOf<(Boolean)->Unit>()

@@ -40,6 +40,16 @@ class UpdatesTest {
         is ViewGroup->(0 until v.childCount).flatMap{labels(v.getChildAt(it))}
         else->emptyList()
     }
+    @Test fun installedVersionVisibleInBothLanguages(){
+        val c=Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a=c.get()
+        fun views()=labels(a.window.decorView)
+        val version=a.currentVersion()
+        assertTrue(views().any{it.text=="MEETING TIMER  ·  v$version"})
+        views().first{it.text=="Dansk"}.performClick()
+        assertTrue(views().any{it.text=="MØDETIMER  ·  v$version"})
+        c.pause().stop().destroy()
+    }
     @Test fun settingsAndConductor(){
         val c=Robolectric.buildActivity(MainActivity::class.java).setup()
         val a=c.get()

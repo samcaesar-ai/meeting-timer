@@ -64,7 +64,7 @@ class MainActivity:Activity(){
     internal fun weekendPlan()=if(danish()) danishWeekend else weekend
     internal fun home(){
         val b=page()
-        b.put(label(tr("MEETING TIMER","MØDETIMER"),13,mint).apply {letterSpacing=0.16f})
+        b.put(label(tr("MEETING TIMER","MØDETIMER")+"  ·  v"+currentVersion(),13,mint).apply {letterSpacing=0.16f})
         b.put(label(tr("What are you timing?","Hvad vil du tage tid på?"),28))
         b.put(action(if(danish())"English" else "Dansk"){
             prefs().edit().putBoolean("danish",!danish()).apply()
