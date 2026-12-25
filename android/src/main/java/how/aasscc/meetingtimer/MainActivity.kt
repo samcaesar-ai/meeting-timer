@@ -89,6 +89,7 @@ class MainActivity:Activity(){
         b.put(action(tr("Talk or custom sequence","Foredrag eller egne punkter")){editor()})
         b.put(action(tr("Talk library","Foredragsbibliotek")){talkLibrary()})
         b.put(action(tr("Study conductor","Studieleder")){conductor()})
+        b.put(action(tr("Meeting reports","Møderapporter")){meetingReports()})
         b.put(label(tr("Quick countdown","Hurtig nedtælling"),17,muted))
         listOf(listOf(3,4,5),listOf(10,15,30)).forEach { times->
             b.put(row(*times.map { n->action("$n min"){single(Part(tr("Countdown","Nedtælling"),n*60))} }.toTypedArray()))
@@ -139,6 +140,7 @@ class MainActivity:Activity(){
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
         if(requestCode==43 && resultCode!=RESULT_OK)prefs().edit().remove("pendingExport").apply()
+        if(requestCode==44 && resultCode==RESULT_OK && data!=null){readOutlines(data);return}
         val uri=data?.data?:return
         if(requestCode in 42..43 && resultCode==RESULT_OK && uri.scheme=="content"){talkFile(requestCode,uri);return}
         if(requestCode!=41 || resultCode!=RESULT_OK || uri.scheme!="content")return
@@ -172,7 +174,7 @@ class MainActivity:Activity(){
         val b=page(parent)
         b.put(label(p.name,25))
         b.put(label(if(p.meeting) tr("Start after the opening prayer. Tap End part before the middle song, then Start next afterwards.","Start efter bønnen. Tryk på Afslut punkt før den midterste sang og på Start næste efter sangen.") else time(p.total),if(p.meeting) 16 else 42,mint))
-        b.put(label(tr("Silent timer   ·   Check Do Not Disturb","Lydløs timer   ·   Tjek Forstyr ikke"),14,muted))
+        b.put(label(vibrationHint(),14,muted))
         b.put(action("Start",true){val r=Run(p,SystemClock.elapsedRealtime());save(r);live(r)})
         if(edit)b.put(action(tr("Edit sections","Redigér afsnit")){editor(p)})
         if(edit)talkTools(b,p)
@@ -187,11 +189,8 @@ class MainActivity:Activity(){
         }
     }
     internal fun live(r:Run){
-        val b=page()
+        val container=page()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val compact=resources.configuration.screenHeightDp<450
-        val title=label(r.plan.name,14,muted)
-        b.gravity=Gravity.CENTER_VERTICAL or Gravity.START
         val clock=label("",68,mint).apply {
             gravity=Gravity.CENTER
             typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
@@ -200,24 +199,44 @@ class MainActivity:Activity(){
         }
         val cue=label("",22)
         val detail=label("",15,muted)
-        if(!compact)b.put(title)
-        b.addView(clock,LinearLayout.LayoutParams(-1,dp(if(compact) 84 else 170)))
+        val b=liveColumns(container,r.plan.name,clock)
+        if(!r.waiting){
+            val hint=if(r.paused)tr("Tap time to resume","Tryk på tiden for at fortsætte")
+                else tr("Tap time to pause","Tryk på tiden for at sætte på pause")
+            clock.setOnClickListener{
+                val n=r.togglePause(SystemClock.elapsedRealtime())
+                save(n)
+                live(n)
+            }
+            clock.tooltipText=hint
+            clock.accessibilityDelegate=object:View.AccessibilityDelegate(){
+                override fun onInitializeAccessibilityNodeInfo(host:View,info:android.view.accessibility.AccessibilityNodeInfo){
+                    super.onInitializeAccessibilityNodeInfo(host,info)
+                    info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK,hint))
+                }
+            }
+            b.put(label(hint,14,if(r.paused)mint else muted))
+        }
         b.put(cue);b.put(detail)
         if(r.plan.parts.size>1){
             val undo=action(tr("Undo","Fortryd")){val n=r.copy(marks=r.marks.dropLast(1));save(n);live(n)}
-            undo.isEnabled=r.marks.isNotEmpty();undo.alpha=if(undo.isEnabled)1f else .4f
+            undo.isEnabled=!r.paused && r.marks.isNotEmpty();undo.alpha=if(undo.isEnabled)1f else .4f
             val next=action(advanceLabel(r),true){
                 val n=r.mark(SystemClock.elapsedRealtime());save(n);live(n)
             }
             next.isEnabled=r.marks.size<r.plan.parts.lastIndex
             if(!next.isEnabled)next.text=tr("Last section","Sidste afsnit")
+            if(r.paused){next.isEnabled=false;next.alpha=.4f}
             b.put(row(undo,next))
         }
         b.put(row(action(tr("Float","Flydende")){floatTimer()},action(tr("Finish","Afslut")){finishRun(r)}))
+        if(!r.paused && !r.plan.meeting && !r.plan.conductor && r.plan.parts.size>1)
+            b.put(action(tr("Finish by","Slut senest")){finishBy(r)})
         val warning=prefs().getInt("warning",30)
         handler.post(object:Runnable{
             override fun run(){
                 val t=r.read(SystemClock.elapsedRealtime(),danish())
+                timerPulse(r,t.remaining,warning)
                 clock.text=t.digits;clock.setTextColor(colour(t.remaining,warning));cue.text=t.cue;detail.text=t.detail
                 handler.postDelayed(this,200)
             }
@@ -227,12 +246,13 @@ class MainActivity:Activity(){
         AlertDialog.Builder(this).setMessage(tr("Finish this timer?","Vil du afslutte tidtagningen?")).setNegativeButton(tr("Continue","Fortsæt"),null).setPositiveButton(tr("Finish","Afslut")){_,_->
             val end=SystemClock.elapsedRealtime()
             recordRehearsal(r,end)
+            recordMeeting(r,end)
             save(null);stopService(Intent(this,Panel::class.java))
             val b=page(::home)
             b.put(label(tr("Session complete","Tidtagning afsluttet"),23))
             b.put(label(time(r.activeSeconds(end)),44,mint))
             if(r.finish>=0){
-                val remaining=r.budget-r.elapsed(end)
+                val remaining=r.budget-r.wallElapsed(end)
                 val result=if(remaining<0)tr("Past deadline ","Efter sluttidspunktet ") else tr("Until deadline ","Til sluttidspunktet ")
                 b.put(label(result+time(kotlin.math.abs(remaining)),17,muted))
             }
@@ -248,6 +268,7 @@ class MainActivity:Activity(){
                 }
                 b.put(label(name+"   ·   "+time(seconds)+comparison))
             }
+            if(r.plan.meeting)b.put(action(tr("Meeting reports","Møderapporter")){meetingReports()})
             b.put(action(tr("Done","Færdig"),true){home()})
         }.show()
     }

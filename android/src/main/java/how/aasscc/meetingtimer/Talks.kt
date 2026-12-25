@@ -41,6 +41,7 @@ internal fun MainActivity.talkLibrary(){
     }
     query.setOnEditorActionListener{_,_,_->search();true}
     b.put(row(action(tr("Search","Søg"),true){search()},action(tr("New plan","Ny disposition")){editor(seed=query.text.toString())}))
+    b.put(action(tr("Import PDF or text","Importér PDF eller tekst")){pickOutlines()})
     b.put(row(action(tr("Import JSON","Importér JSON")){
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),42)
     },action(tr("Export library","Eksportér bibliotek")){
@@ -172,7 +173,7 @@ private fun MainActivity.scaleTalk(talk:Talk){
 private fun MainActivity.history(p:Plan)=JSONArray(prefs().getString("history:"+p.name,"[]"))
 
 internal fun MainActivity.recordRehearsal(r:Run,end:Long){
-    if(r.plan.meeting || r.plan.conductor || library().none{it.plan==r.plan})return
+    if(r.plan.meeting || r.plan.conductor || library().none{it.plan==(r.original?:r.plan)})return
     val previous=history(r.plan)
     val session=JSONObject().put("date",System.currentTimeMillis()).put("plan",r.plan.encode())
         .put("elapsed",JSONArray((r.marks+end).map{r.elapsed(it)}))

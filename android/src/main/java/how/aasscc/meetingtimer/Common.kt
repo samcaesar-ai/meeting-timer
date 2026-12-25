@@ -28,7 +28,7 @@ fun Context.save(run:Run?) {
     val s=run?.let {
         it.plan.encode().put("start",it.start).put("marks",JSONArray(it.marks))
             .put("finish",it.finish).put("budget",it.budget).put("reserve",it.reserve)
-            .put("boot",bootKey()).toString()
+            .put("original",it.original?.encode()).put("pauses",JSONArray(it.pauses)).put("boot",bootKey()).toString()
     }
     prefs().edit().putString("active",s).apply()
 }
@@ -36,8 +36,10 @@ fun Context.restore():Run? = runCatching {
     val o=JSONObject(prefs().getString("active",null)?:return null)
     if(o.getString("boot")!=bootKey()) return null
     val a=o.getJSONArray("marks")
+    val pauses=o.optJSONArray("pauses")?:JSONArray()
     Run(decode(o),o.getLong("start"),List(a.length()){a.getLong(it)},
-        finish=o.optInt("finish",-1),budget=o.optInt("budget",0),reserve=o.optInt("reserve",0))
+        finish=o.optInt("finish",-1),budget=o.optInt("budget",0),reserve=o.optInt("reserve",0),
+        pauses=List(pauses.length()){pauses.getLong(it)},original=o.optJSONObject("original")?.let(::decode))
 }.getOrNull()
 val ink=Color.rgb(9,22,28)
 val card=Color.rgb(25,45,54)

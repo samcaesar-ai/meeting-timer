@@ -3,6 +3,7 @@ package how.aasscc.meetingtimer
 import android.content.Context
 import org.json.JSONObject
 import java.io.InputStream
+import java.io.IOException
 import java.net.URL
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -102,8 +103,7 @@ fun InputStream.feedText():String = use {
 }
 
 object Feeds {
-    fun current(c:Context):Schedule{
-        val da=c.danish()
+    fun current(c:Context,da:Boolean=c.danish()):Schedule{
         val builtin=parseSchedule(c.assets.open("feed.json").feedText(),da)
         val cached=c.prefs().getString("schedule",null)?:return builtin
         return runCatching{parseSchedule(cached,da)}.getOrNull()?.takeIf{it.revision>=builtin.revision}?:builtin
@@ -118,27 +118,51 @@ object Feeds {
                 ?:c.assets.open("feed.json").feedText(),false))
         }else{
             require(candidate.weeks.keys.containsAll(previous.weeks.keys))
-            check(c.prefs().edit().putString("schedule",raw).commit())
+            check(c.prefs().edit().putString("schedule",raw).remove("etag").commit())
         }
     }
+    // A newly missing Monday merits a check even if Sunday was just refreshed.
+    internal fun due(age:Long,covered:Boolean)=age<0 || age>=if(covered)86400000L else 900000L
+
+    private fun request(app:Context) {
+        val conn=URL(SOURCE).openConnection() as HttpsURLConnection
+        try {
+            conn.instanceFollowRedirects=false
+            conn.connectTimeout=6000
+            conn.readTimeout=8000
+            conn.useCaches=false
+            val etag=app.prefs().getString("etag",null)
+            if(etag!=null)conn.setRequestProperty("If-None-Match",etag)
+            when(val code=conn.responseCode){
+                304 -> check(etag!=null && app.prefs().getString("etag",null)==etag)
+                200 -> {
+                    val raw=conn.inputStream.feedText()
+                    synchronized(this){
+                        accept(app,raw)
+                        app.prefs().edit().putString("etag",conn.getHeaderField("ETag")).apply()
+                    }
+                }
+                in 500..599 -> throw IOException("Temporary server error")
+                else -> error("Unexpected status $code")
+            }
+            app.prefs().edit().putLong("checked",System.currentTimeMillis()).apply()
+        } finally {conn.disconnect()}
+    }
+
     @Synchronized fun refresh(c:Context,manual:Boolean,done:(Boolean)->Unit){
         val app=c.applicationContext
         val age=System.currentTimeMillis()-app.prefs().getLong("checked",0L)
-        if(!manual && age in 0L until 86400000L) return
+        if(!manual && !due(age,true)){
+            if(!due(age,false) || LocalDate.now().with(java.time.DayOfWeek.MONDAY) in current(app).weeks)return
+        }
         pendingRefresh.add(done)
         if(pendingRefresh.size>1)return
         kotlin.concurrent.thread(name="schedule-refresh"){
             val ok=runCatching {
-                val conn=URL(SOURCE).openConnection() as HttpsURLConnection
-                try{
-                    conn.instanceFollowRedirects=false
-                    conn.connectTimeout=6000
-                    conn.readTimeout=8000
-                    conn.useCaches=false
-                    check(conn.responseCode==200)
-                    accept(app,conn.inputStream.feedText())
-                    app.prefs().edit().putLong("checked",System.currentTimeMillis()).apply()
-                }finally{conn.disconnect()}
+                try{request(app)}catch(e:IOException){
+                    Thread.sleep(500)
+                    request(app)
+                }
             }.isSuccess
             val callbacks=synchronized(this){pendingRefresh.toList().also{pendingRefresh.clear()}}
             callbacks.forEach{it(ok)}

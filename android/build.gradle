@@ -10,8 +10,8 @@ android {
         applicationId 'how.aasscc.meetingtimer'
         minSdk 29
         targetSdk 36
-        versionCode 7
-        versionName '0.3.3'
+        versionCode 8
+        versionName '0.3.4'
     }
     buildTypes {
         release { applicationIdSuffix ".trial" }
@@ -27,6 +27,10 @@ android {
     }
 }
 dependencies {
+    // Only unlocked text documents are supported. Omit PDF signing and encryption libraries.
+    implementation('com.tom-roush:pdfbox-android:2.0.27.0') {
+        exclude group: 'org.bouncycastle'
+    }
     implementation 'androidx.core:core:1.15.0'
     testImplementation 'junit:junit:4.13.2'
 }

@@ -63,7 +63,9 @@ class Panel:Service(){
         val digits=label("",32,mint).apply{gravity=Gravity.CENTER;typeface=Typeface.MONOSPACE;maxLines=1;setAutoSizeTextTypeUniformWithConfiguration(14,36,1,2)}
         val cue=label("",13).apply{maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END}
         val status=label("",13,muted).apply{visibility=View.GONE}
-        body.addView(digits,LinearLayout.LayoutParams(-1,dp(48)))
+        val header=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+        header.addView(digits,LinearLayout.LayoutParams(0,dp(48),1f))
+        body.addView(header,LinearLayout.LayoutParams(-1,-2))
         body.addView(cue,LinearLayout.LayoutParams(-1,-2))
         body.addView(status,LinearLayout.LayoutParams(-1,-2))
 
@@ -72,7 +74,19 @@ class Panel:Service(){
         fun render(){
             val now=SystemClock.elapsedRealtime()
             val t=run.read(now,da)
-            digits.text=t.digits
+            timerPulse(run,t.remaining,warning)
+            val hint=when {
+                locked || run.waiting -> ""
+                run.paused -> " ▶"
+                else -> " Ⅱ"
+            }
+            val display=t.digits+hint
+            digits.text=display
+            digits.contentDescription=t.digits+when {
+                locked || run.waiting -> ""
+                run.paused -> tr(" · Resume"," · Fortsæt")
+                else -> tr(" · Pause"," · Sæt på pause")
+            }
             digits.setTextColor(colour(t.remaining,warning))
             cue.text=t.cue
             status.text=run.chairmanStatus(now,da,compact=true)
@@ -83,6 +97,8 @@ class Panel:Service(){
             minimumHeight=dp(48)
             setPadding(dp(5),dp(3),dp(5),dp(3))
         }
+        val open=control(tr("Open","Åbn"))
+        header.addView(open,LinearLayout.LayoutParams(dp(56),-2))
         val lock=control("")
         val undo=control(tr("Undo","Fortryd"))
         val next=control("",true)
@@ -92,13 +108,14 @@ class Panel:Service(){
         fun refresh(){
             lock.text=if(locked) tr("Unlock","Lås op") else tr("Lock","Lås")
             body.contentDescription=if(locked) tr("Timer locked","Timeren er låst")
-                else tr("Move timer or tap to open","Flyt timeren eller tryk for at åbne")
+                else tr("Drag to move","Træk for at flytte")
+            open.visibility=if(locked)View.GONE else View.VISIBLE
             undo.visibility=if(locked || run.plan.parts.size<2) View.GONE else View.VISIBLE
-            undo.isEnabled=run.marks.isNotEmpty()
+            undo.isEnabled=!run.paused && run.marks.isNotEmpty()
             undo.alpha=if(undo.isEnabled) 1f else .45f
             next.visibility=undo.visibility
             next.text=advanceLabel(run)
-            next.isEnabled=run.marks.size<run.plan.parts.lastIndex
+            next.isEnabled=!run.paused && run.marks.size<run.plan.parts.lastIndex
             next.alpha=if(next.isEnabled) 1f else .45f
             render()
         }
@@ -109,19 +126,23 @@ class Panel:Service(){
             refresh()
         }
         lock.setOnClickListener{locked=!locked;refresh()}
-        undo.setOnClickListener{update(run.copy(marks=run.marks.dropLast(1)))}
-        next.setOnClickListener{update(run.mark(SystemClock.elapsedRealtime()))}
+        undo.setOnClickListener{if(undo.isEnabled)update(run.copy(marks=run.marks.dropLast(1)))}
+        next.setOnClickListener{if(next.isEnabled)update(run.mark(SystemClock.elapsedRealtime()))}
         refresh()
         params=WindowManager.LayoutParams(dp(232),-2,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,PixelFormat.TRANSLUCENT).apply{
             gravity=Gravity.TOP or Gravity.LEFT;x=dp(10);y=dp(50)
         }
-        body.setOnClickListener{
+        digits.setOnClickListener {
+            if(!run.waiting)update(run.togglePause(SystemClock.elapsedRealtime()))
+        }
+        open.setOnClickListener{
             if(!locked) startActivity(Intent(this,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         var x=0f;var y=0f;var baseX=0;var baseY=0
-        body.setOnTouchListener { v,e->
-            if(locked) return@setOnTouchListener true
+        val gesture=View.OnTouchListener { targetView,e->
+            if(locked) return@OnTouchListener true
+            val v=body
             when(e.actionMasked){
                 MotionEvent.ACTION_DOWN->{x=e.rawX;y=e.rawY;baseX=params.x;baseY=params.y;dragging=false}
                 MotionEvent.ACTION_MOVE->{
@@ -132,7 +153,9 @@ class Panel:Service(){
                         move(v,(baseX+dx.toInt()).coerceIn(0,maxX),(baseY+dy.toInt()).coerceIn(0,maxY))
                     }
                 }
-                MotionEvent.ACTION_UP->if(!dragging) v.performClick() else {
+                MotionEvent.ACTION_UP->if(!dragging){
+                    if(targetView===digits && abs(e.rawX-x)+abs(e.rawY-y)<=dp(6)) digits.performClick()
+                } else {
                     dragging=false
                     val (maxX,maxY)=travel(v)
                     val target=PanelDock.nearest(params.x,params.y,maxX,maxY)
@@ -143,6 +166,8 @@ class Panel:Service(){
             }
             true
         }
+        body.setOnTouchListener(gesture)
+        digits.setOnTouchListener(gesture)
         body.addOnLayoutChangeListener { v,_,_,_,_,_,_,_,_ -> if(!dragging) snap(v) }
         wm.addView(body,params);panel=body
         handler.post(object:Runnable{

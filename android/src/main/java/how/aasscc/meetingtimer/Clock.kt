@@ -23,8 +23,23 @@ val danishWeekend=Plan("Weekendmøde",listOf(Part("Offentligt foredrag",1800),
 
 data class Reading(val digits:String,val cue:String,val detail:String,val remaining:Int)
 data class Run(val plan:Plan,val start:Long,val marks:List<Long> = emptyList(),
-    val finish:Int=-1, val budget:Int=0, val reserve:Int=0) {
-    fun elapsed(now:Long)=((now-start).coerceAtLeast(0)/1000).toInt()
+    val finish:Int=-1, val budget:Int=0, val reserve:Int=0,val pauses:List<Long> = emptyList(),val original:Plan?=null) {
+    // Alternating pause and resume timestamps leave the original marks intact.
+    val paused get()=pauses.size%2==1
+    fun togglePause(now:Long):Run {
+        if(waiting || now<maxOf(marks.lastOrNull()?:start,pauses.lastOrNull()?:start))return this
+        return copy(pauses=pauses+now)
+    }
+    fun wallElapsed(now:Long)=((now-start).coerceAtLeast(0)/1000).toInt()
+    private fun timedMillis(now:Long):Long {
+        var time=(now-start).coerceAtLeast(0)
+        for(i in pauses.indices step 2){
+            if(pauses[i]>=now)break
+            time-=minOf(now,pauses.getOrNull(i+1)?:now)-pauses[i]
+        }
+        return time
+    }
+    fun elapsed(now:Long)=(timedMillis(now)/1000).toInt()
     val waiting get()=plan.meeting && plan.parts[marks.size].seconds==0
     val beforeBreak get()=plan.meeting && plan.parts.getOrNull(marks.size+1)?.seconds==0
     fun activeSeconds(now:Long):Int {
@@ -34,17 +49,21 @@ data class Run(val plan:Plan,val start:Long,val marks:List<Long> = emptyList(),
         }
     }
     fun mark(now:Long):Run {
-        if(marks.size>=plan.parts.lastIndex || now<(marks.lastOrNull()?:start)+500) return this
+        if(paused || marks.size>=plan.parts.lastIndex || now<(marks.lastOrNull()?:start)+500) return this
         return copy(marks=marks+now)
     }
     fun read(now:Long,danish:Boolean=false):Reading {
+        val reading=readingAt(now,danish)
+        return if(paused)reading.copy(cue=(if(danish)"Pause · " else "Paused · ")+reading.cue) else reading
+    }
+    private fun readingAt(now:Long,danish:Boolean):Reading {
         fun txt(en:String,da:String)=if(danish) da else en
         val elapsed=elapsed(now)
         if(plan.meeting){
             val status=if(finish<0) "" else "\n"+chairmanStatus(now,danish)
             val i=marks.size
             val part=plan.parts[i]
-            val used=((now-(marks.lastOrNull()?:start))/1000).toInt()
+            val used=((timedMillis(now)-timedMillis(marks.lastOrNull()?:start))/1000).toInt()
             val left=part.seconds-used
             val next=plan.parts.drop(i+1).firstOrNull{it.seconds>0}
             if(waiting) return Reading(next?.let{time(it.seconds)} ?: "Done",
@@ -86,7 +105,8 @@ internal fun Run.outlook(now:Long):Outlook {
     val shared=(reserve-(elapsed-activeSeconds(now))).coerceAtLeast(0)
     val future=plan.total-plan.ends[i]+shared
     val current=(plan.parts[i].seconds-elapsed+elapsed(marks.lastOrNull()?:start)).coerceAtLeast(0)
-    return Outlook(budget-elapsed,budget-elapsed-future-current,
+    val remaining=budget-wallElapsed(now)
+    return Outlook(remaining,remaining-future-current,
         Math.floorMod(finish-future,86400),shared)
 }
 

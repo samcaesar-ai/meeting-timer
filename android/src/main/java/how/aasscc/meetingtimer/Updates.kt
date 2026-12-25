@@ -102,6 +102,7 @@ private fun MainActivity.settingsPage(){
             }
         }.toTypedArray()))
     }
+    vibrationSettings(b)
     b.put(label(tr("Updates","Opdateringer")+" · "+currentVersion(),22))
     b.put(CheckBox(this).apply{
         setTextColor(white)
